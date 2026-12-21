@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, type TouchEvent } from 'react';
 import { DaySheet } from './components/DaySheet';
 import { Header } from './components/Header';
 import { ListDrawer } from './components/ListDrawer';
@@ -71,9 +71,34 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [drawerOpen, selectedIso, prevMonth, nextMonth, setSelectedIso, setDrawerOpen]);
 
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const handleTouchStart = (e: TouchEvent<HTMLElement>) => {
+    if (drawerOpen || selectedIso || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+  const handleTouchEnd = (e: TouchEvent<HTMLElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || drawerOpen || selectedIso || e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (dx < 0) nextMonth();
+      else prevMonth();
+    }
+  };
+
   return (
     <div className={`app-shell state-${activeState.toLowerCase()}`}>
-      <main className="calendar-card">
+      <main
+        className="calendar-card"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
         <Header
           activeState={activeState}
           month={month}

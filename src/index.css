@@ -59,6 +59,7 @@ body,
   border-radius: var(--radius);
   box-shadow: 0 1px 3px rgba(17, 24, 39, 0.04);
   overflow: hidden;
+  touch-action: pan-y;
 }
 
 /* Header */
