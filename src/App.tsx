@@ -1,10 +1,19 @@
-import { useEffect, useMemo, useRef, type TouchEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import { DaySheet } from './components/DaySheet';
 import { Header } from './components/Header';
 import { ListDrawer } from './components/ListDrawer';
+import { MonthAgenda } from './components/MonthAgenda';
 import { MonthGrid } from './components/MonthGrid';
 import { SummaryStrip } from './components/SummaryStrip';
-import { classifyDay, getMonthGrid, getMonthSummary, parseIsoDate } from './lib/calendarMath';
+import {
+  classifyDay,
+  getAllHolidaysForState,
+  getMonthGrid,
+  getMonthSummary,
+  getOtherState,
+  parseIsoDate,
+  toIsoDate,
+} from './lib/calendarMath';
 import { useCalendarStore } from './state/calendarStore';
 
 export function App() {
@@ -23,6 +32,20 @@ export function App() {
     jumpToDate,
   } = useCalendarStore();
 
+  const [slideDir, setSlideDir] = useState<'left' | 'right' | 'none'>('none');
+
+  const goPrevMonth = useCallback(() => {
+    if (month === 0) return;
+    setSlideDir('right');
+    prevMonth();
+  }, [month, prevMonth]);
+
+  const goNextMonth = useCallback(() => {
+    if (month === 11) return;
+    setSlideDir('left');
+    nextMonth();
+  }, [month, nextMonth]);
+
   const days = useMemo(
     () => getMonthGrid(month, activeState, workRule),
     [month, activeState, workRule]
@@ -32,6 +55,28 @@ export function App() {
     () => getMonthSummary(month, activeState, workRule),
     [month, activeState, workRule]
   );
+
+  const stateHolidays = useMemo(
+    () => getAllHolidaysForState(activeState, workRule),
+    [activeState, workRule]
+  );
+
+  const monthPrefix = `2027-${String(month + 1).padStart(2, '0')}-`;
+
+  const monthHolidays = useMemo(
+    () => stateHolidays.filter((h) => h.date.startsWith(monthPrefix)),
+    [stateHolidays, monthPrefix]
+  );
+
+  const otherStateHolidaysCount = useMemo(() => {
+    const other = getAllHolidaysForState(getOtherState(activeState), workRule);
+    return other.filter((h) => h.date.startsWith(monthPrefix)).length;
+  }, [activeState, workRule, monthPrefix]);
+
+  const nextHoliday = useMemo(() => {
+    const endOfMonth = toIsoDate(2027, month + 1, 0);
+    return stateHolidays.find((h) => h.date > endOfMonth) ?? null;
+  }, [stateHolidays, month]);
 
   const selectedDay = useMemo(() => {
     if (!selectedIso) return null;
@@ -63,13 +108,13 @@ export function App() {
         if (selectedIso) setSelectedIso(null);
         else if (drawerOpen) setDrawerOpen(false);
       } else if (!drawerOpen && !selectedIso) {
-        if (e.key === 'ArrowLeft') prevMonth();
-        if (e.key === 'ArrowRight') nextMonth();
+        if (e.key === 'ArrowLeft') goPrevMonth();
+        if (e.key === 'ArrowRight') goNextMonth();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [drawerOpen, selectedIso, prevMonth, nextMonth, setSelectedIso, setDrawerOpen]);
+  }, [drawerOpen, selectedIso, goPrevMonth, goNextMonth, setSelectedIso, setDrawerOpen]);
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -87,8 +132,8 @@ export function App() {
     const dx = t.clientX - start.x;
     const dy = t.clientY - start.y;
     if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      if (dx < 0) nextMonth();
-      else prevMonth();
+      if (dx < 0) goNextMonth();
+      else goPrevMonth();
     }
   };
 
@@ -103,18 +148,43 @@ export function App() {
           activeState={activeState}
           month={month}
           onStateChange={setActiveState}
-          onPrevMonth={prevMonth}
-          onNextMonth={nextMonth}
+          onPrevMonth={goPrevMonth}
+          onNextMonth={goNextMonth}
           onOpenDrawer={() => setDrawerOpen(true)}
         />
 
         <SummaryStrip summary={summary} activeState={activeState} workRule={workRule} />
 
-        <MonthGrid
-          days={days}
-          selectedIso={selectedIso}
-          onSelectDate={(iso) => setSelectedIso(iso)}
-        />
+        <div
+          key={month}
+          className={
+            slideDir === 'left'
+              ? 'month-stage slide-left'
+              : slideDir === 'right'
+                ? 'month-stage slide-right'
+                : 'month-stage'
+          }
+        >
+          <MonthGrid
+            days={days}
+            selectedIso={selectedIso}
+            onSelectDate={(iso) => setSelectedIso(iso)}
+          />
+
+          <MonthAgenda
+            month={month}
+            activeState={activeState}
+            workRule={workRule}
+            holidays={monthHolidays}
+            otherStateHolidaysCount={otherStateHolidaysCount}
+            nextHoliday={nextHoliday}
+            onSelectDate={(iso) => setSelectedIso(iso)}
+            onJumpToDate={(iso) => {
+              setSlideDir('none');
+              jumpToDate(iso);
+            }}
+          />
+        </div>
       </main>
 
       <DaySheet
@@ -128,7 +198,10 @@ export function App() {
         activeState={activeState}
         workRule={workRule}
         onRuleChange={setWorkRule}
-        onJumpToDate={jumpToDate}
+        onJumpToDate={(iso) => {
+          setSlideDir('none');
+          jumpToDate(iso);
+        }}
         onClose={() => setDrawerOpen(false)}
       />
     </div>
